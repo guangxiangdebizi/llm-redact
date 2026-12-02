@@ -75,7 +75,7 @@ func TestChineseMobileFormsAndBoundaries(t *testing.T) {
 	}
 }
 func TestLandlineFormsAndBoundaries(t *testing.T) {
-	for _, s := range []string{"010-00001234", "021-0001234", "0571-0000-1234", "(010)00001234", "(0571)0001234 转 123", "010-00001234 ext. 42", "010-00001234x9", fullwidth("(0571)00001234 转 123")} {
+	for _, s := range []string{"010-00001234", "021-0001234", "0571-0000-1234", "0000-00001234", "(010)00001234", "(0571)0001234 转 123", "010-00001234 ext. 42", "010-00001234x9", fullwidth("(0571)00001234 转 123")} {
 		fs := candidates(t, s, "landline")
 		if len(fs) != 1 || fs[0].End != len(s) {
 			t.Errorf("%q: %+v", s, fs)

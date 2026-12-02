@@ -83,7 +83,7 @@ func builtins() *regexDetector {
 	const D = `[0-9]\x00{0,2}`
 	const digit = `(?:` + D + `)`
 	add("cn_mobile", "cn_mobile", `(?:(?:\+?8\x00{0,2}6\x00{0,2}|0\x00{0,2}0\x00{0,2}8\x00{0,2}6\x00{0,2})[ -]?)?1\x00{0,2}[3-9]\x00{0,2}`+digit+`[ -]?`+digit+`{4}[ -]?`+digit+`{4}`, true, nil, numericBoundary)
-	area := `0\x00{0,2}(?:[12]\x00{0,2}` + digit + `|[3-9]\x00{0,2}` + digit + `{2})`
+	area := `0\x00{0,2}(?:[12]\x00{0,2}` + digit + `|[03-9]\x00{0,2}` + digit + `{2})`
 	add("landline", "landline", `(?:`+area+`[- ]|\(`+area+`\)[ -]?)`+digit+`{3,4}[ -]?`+digit+`{4}(?:[ \t]*(?:转|(?i:ext)\.?|[xX])[ \t]*`+digit+`{1,6})?`, true, nil, numericBoundary)
 	add("cn_id_card", "cn_id_card", digit+`{17}(?:`+digit+`|[xX])`, true, validIDDate, numericBoundary)
 	add("cn_uscc", "cn_uscc", `(?:[0-9A-HJ-NPQRTUW-Y]\x00{0,2}){18}`, true, nil, func(s string, a, b int) bool { return numericBoundary(s, a, b) && validBase64URLRunBoundary(s, a, b) })
