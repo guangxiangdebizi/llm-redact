@@ -61,6 +61,7 @@ func NewExternal(cfg ExternalConfig) (Detector, error) {
 	return &externalDetector{cfg: cfg, client: &http.Client{Timeout: time.Duration(cfg.TimeoutMS) * time.Millisecond, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}, nil
 }
 func (d *externalDetector) Detect(ctx context.Context, segs []Segment) ([]Finding, error) {
+	segs = normalizeSegments(segs)
 	out, err := d.detect(ctx, segs)
 	if err != nil {
 		if d.cfg.OnError == "skip" {

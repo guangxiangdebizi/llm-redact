@@ -38,6 +38,7 @@ func validSuffix(s string) bool {
 	return true
 }
 func (d *domainDetector) Detect(ctx context.Context, segs []Segment) ([]Finding, error) {
+	segs = normalizeSegments(segs)
 	var out []Finding
 	for si, seg := range segs {
 		if err := ctx.Err(); err != nil {

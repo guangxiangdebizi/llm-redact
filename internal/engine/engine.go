@@ -193,6 +193,9 @@ func numericSuppressed(seg Segment, a, b int) bool {
 	return false
 }
 func (e *Engine) detect(ctx context.Context, segs []Segment) ([]Finding, Action, error) {
+	if e.policy.Enabled != nil && !*e.policy.Enabled {
+		return nil, Allow, nil
+	}
 	var out []Finding
 	for _, r := range e.detectors {
 		if err := ctx.Err(); err != nil {
@@ -231,8 +234,6 @@ func (e *Engine) detect(ctx context.Context, segs []Segment) ([]Finding, Action,
 			f.WouldAction = action
 			value := segs[f.Segment].Value[f.Start:f.End]
 			switch {
-			case e.policy.Enabled != nil && !*e.policy.Enabled:
-				f.Suppression = "policy_disabled"
 			case !enabled:
 				f.Suppression = "kind_disabled"
 			case f.Confidence < threshold:

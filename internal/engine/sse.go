@@ -49,7 +49,7 @@ func (l *streamLane) advance(c byte) {
 
 // drain writes replacements into the piece where the token started. Later
 // pieces lose only the consumed token bytes; event ordering stays unchanged.
-func (l *streamLane) drain(pairs []string, final bool) {
+func (l *streamLane) drain(matcher *tokenMatcher, final bool) {
 	var b strings.Builder
 	for _, p := range l.pieces {
 		b.WriteString(p.remaining)
@@ -68,26 +68,15 @@ func (l *streamLane) drain(pairs []string, final bool) {
 		}
 		p := l.pieces[owner]
 		rest := s[consumed:]
-		matched := false
-		partial := false
-		for i := 0; i < len(pairs); i += 2 {
-			if strings.HasPrefix(rest, pairs[i]) {
-				value := pairs[i+1]
-				if l.jsonMode && l.inString {
-					raw, _ := json.Marshal(value)
-					value = string(raw[1 : len(raw)-1])
-				}
-				p.output = append(p.output, value...)
-				consumed += len(pairs[i])
-				offset += len(pairs[i])
-				matched = true
-				break
+		value, count, partial := matcher.match(rest, final)
+		if count > 0 {
+			if l.jsonMode && l.inString {
+				raw, _ := json.Marshal(value)
+				value = string(raw[1 : len(raw)-1])
 			}
-			if !final && strings.HasPrefix(pairs[i], rest) {
-				partial = true
-			}
-		}
-		if matched {
+			p.output = append(p.output, value...)
+			consumed += count
+			offset += count
 			continue
 		}
 		if partial {
@@ -241,14 +230,14 @@ func (s *Session) RestoreSSE(ctx context.Context, protocol ProtocolID, r io.Read
 	if _, ok := responseRoots(protocol); !ok {
 		return ErrUnsafeInput
 	}
-	pairs := s.pairs()
+	matcher := newMatcher(s.pairs())
 	lanes := map[string]*streamLane{}
 	var queue []*streamEvent
 	buffered := 0
 	flush := func(prefix string) {
 		for id, l := range lanes {
 			if strings.HasPrefix(id, prefix) {
-				l.drain(pairs, true)
+				l.drain(matcher, true)
 				delete(lanes, id)
 			}
 		}
@@ -294,7 +283,7 @@ func (s *Session) RestoreSSE(ctx context.Context, protocol ProtocolID, r io.Read
 					lanes[f.channel] = l
 				}
 				l.pieces = append(l.pieces, p)
-				l.drain(pairs, false)
+				l.drain(matcher, false)
 			}
 			for _, p := range prefixes {
 				flush(p)

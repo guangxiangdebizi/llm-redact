@@ -68,6 +68,19 @@ type Registration struct {
 	Detector Detector
 }
 
+func normalizeSegments(segments []Segment) []Segment {
+	out := make([]Segment, len(segments))
+	for i, s := range segments {
+		if s.Value == "" {
+			s.Value = s.Text
+		}
+		s.Text = s.Value
+		s.ID = i
+		out[i] = s
+	}
+	return out
+}
+
 type KindInfo struct {
 	ID        Kind   `json:"id"`
 	Name      string `json:"name"`

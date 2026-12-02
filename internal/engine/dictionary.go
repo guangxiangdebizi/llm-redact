@@ -144,6 +144,7 @@ func wholeWord(s string, a, b int) bool {
 	return true
 }
 func (d *dictionary) Detect(ctx context.Context, segs []Segment) ([]Finding, error) {
+	segs = normalizeSegments(segs)
 	var out []Finding
 	for si, seg := range segs {
 		s := seg.Value

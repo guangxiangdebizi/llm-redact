@@ -97,17 +97,34 @@ func (s *Session) restoreContent(text string, depth int) string {
 	if depth < 8 && validStructuredJSON(text) {
 		d, err := readDocument([]byte(text))
 		if err == nil {
-			values := map[string]string{}
+			var edits []rawEdit
 			for _, leaf := range d.leaves {
 				if v, ok := leaf.value.(string); ok {
 					r := s.restoreContent(v, depth+1)
 					if r != v {
-						values[leaf.path] = r
+						raw, _ := json.Marshal(r)
+						edits = append(edits, rawEdit{leaf.start, leaf.end, raw})
 					}
 				}
 			}
-			if raw, err := d.replace(values); err == nil {
-				return string(raw)
+			for _, literal := range scanStructuredJSONLiterals(text).literals {
+				if !literal.key {
+					continue
+				}
+				var key string
+				if err := json.Unmarshal([]byte(text[literal.start-1:literal.end+1]), &key); err != nil {
+					continue
+				}
+				if restored := s.RestoreText(key); restored != key {
+					raw, _ := json.Marshal(restored)
+					edits = append(edits, rawEdit{literal.start - 1, literal.end + 1, raw})
+				}
+			}
+			if raw, err := applyEdits([]byte(text), edits); err == nil {
+				if _, err := readDocument(raw); err == nil {
+					return string(raw)
+				}
+				return text
 			}
 		}
 	}
@@ -115,38 +132,21 @@ func (s *Session) restoreContent(text string, depth int) string {
 }
 
 type TextRestorer struct {
-	pairs   []string
+	matcher *tokenMatcher
 	pending string
 	closed  bool
 }
 
-func (s *Session) NewTextRestorer() *TextRestorer { return &TextRestorer{pairs: s.pairs()} }
+func (s *Session) NewTextRestorer() *TextRestorer {
+	return &TextRestorer{matcher: newMatcher(s.pairs())}
+}
 func (r *TextRestorer) Push(chunk string) string {
 	if r.closed {
 		return chunk
 	}
 	r.pending += chunk
-	cut := len(r.pending)
-	for i := 0; i < len(r.pending); i++ {
-		for p := 0; p < len(r.pairs); p += 2 {
-			t := r.pairs[p]
-			if len(r.pending)-i < len(t) && strings.HasPrefix(t, r.pending[i:]) {
-				cut = min(cut, i)
-			}
-		}
-	}
-	// A suffix inside a complete token must not postpone its last bytes.
-	for p := 0; p < len(r.pairs); p += 2 {
-		t := r.pairs[p]
-		if i := strings.LastIndex(r.pending[:cut], t); i >= 0 && i+len(t) > cut {
-			cut = i
-		}
-	}
-	out := r.pending[:cut]
-	r.pending = r.pending[cut:]
-	if len(r.pairs) > 0 {
-		out = strings.NewReplacer(r.pairs...).Replace(out)
-	}
+	out, pending := r.matcher.consume(r.pending, false)
+	r.pending = pending
 	return out
 }
 func (r *TextRestorer) Flush() string {
@@ -154,11 +154,8 @@ func (r *TextRestorer) Flush() string {
 		return ""
 	}
 	r.closed = true
-	out := r.pending
+	out, _ := r.matcher.consume(r.pending, true)
 	r.pending = ""
-	if len(r.pairs) > 0 {
-		out = strings.NewReplacer(r.pairs...).Replace(out)
-	}
 	return out
 }
 

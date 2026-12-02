@@ -54,7 +54,10 @@ func builtins() *regexDetector {
 	add := func(id string, k Kind, p string, numeric bool, v func(string) bool, b func(string, int, int) bool) {
 		d.rules = append(d.rules, rule{RegexRule: RegexRule{ID: id, Kind: k, Pattern: p}, re: regexp.MustCompile(p), numeric: numeric, validate: v, boundary: b})
 	}
-	add("vendor_token", "common_secret", `(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|LTAI[A-Za-z0-9]{12,32}|AKID[A-Za-z0-9]{12,40}|glpat-[A-Za-z0-9_-]{20,})`, false, secretShape, validBase64URLRunBoundary)
+	add("vendor_token", "common_secret", `(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|AIza[0-9A-Za-z_-]{35}|gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})`, false, secretShape, validBase64URLRunBoundary)
+	add("aliyun_access_key", "common_secret", `LTAI[A-Za-z0-9]{12,32}`, false, secretShape, validBase64URLRunBoundary)
+	add("tencent_access_key", "common_secret", `AKID[A-Za-z0-9]{12,40}`, false, secretShape, validBase64URLRunBoundary)
+	add("gitlab_token", "common_secret", `glpat-[A-Za-z0-9_-]{20,}`, false, secretShape, validBase64URLRunBoundary)
 	add("bearer", "common_secret", `(?i)\bbearer[ \t]+(?P<value>[A-Za-z0-9._~+/-]{16,}=*)`, false, plausibleGenericSecret, genericSecretBoundary)
 	add("key_assignment", "common_secret", `(?i)\b(?:api[_-]?key|(?:(?:access|auth|refresh)[_-]?)?token|secret|password)["']?\s*[:=]\s*["']?(?P<value>[A-Za-z0-9_./+=-]{12,})`, false, plausibleGenericSecret, genericSecretBoundary)
 	add("huawei_ak", "common_secret", `(?i)\b(?:huawei_ak|hw_access_key|access_key_id)["']?\s*[:=]\s*["']?(?P<value>[A-Z0-9]{20})`, false, func(v string) bool {
@@ -149,7 +152,7 @@ func validIDDate(s string) bool {
 		return false
 	}
 	d, e := time.Parse("20060102", s[6:14])
-	return e == nil && d.Year() >= 1800 && d.Year() <= 2199
+	return e == nil && d.Year() >= 1
 }
 func idChecksum(s string) bool {
 	s = asciiDigits(s)
@@ -219,6 +222,7 @@ func validPEM(v string) bool {
 }
 
 func (d *regexDetector) Detect(ctx context.Context, segs []Segment) ([]Finding, error) {
+	segs = normalizeSegments(segs)
 	var out []Finding
 	for si, seg := range segs {
 		view := FoldDigits(seg.Value)
