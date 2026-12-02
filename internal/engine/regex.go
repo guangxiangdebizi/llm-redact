@@ -94,6 +94,13 @@ func builtins() *regexDetector {
 
 var urlPasswordTemplate = regexp.MustCompile(`^(?:\$\{[^{}]+\}|\{\{[^{}]+\}\}|<[^<>]+>|%[^%]+%|\*+|[xX]+)$`)
 
+// Userinfo and template expressions are not literal email addresses. Keep
+// these ranges separate so path/query addresses and adjacent prose still scan.
+var emailNonAddressContext = regexp.MustCompile(
+	`(?i)(\b[a-z][a-z0-9+.-]*://[^\s/?#<>"']*?@)` +
+		`(?:\[[0-9a-f:.%]+\]|[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?)(?::[0-9]+)?` +
+		`(?:$|[\s/?#<>"',;!)}\]，；。！？])|\$\{[^{}]*\}|\{\{[^{}]*\}\}`)
+
 func urlPassword(value string) bool {
 	// Decode valid percent escapes, but malformed escapes are not an exemption.
 	if decoded, err := url.PathUnescape(value); err == nil {
@@ -244,6 +251,18 @@ func (d *regexDetector) Detect(ctx context.Context, segs []Segment) ([]Finding, 
 			if r.numeric {
 				s = view
 			}
+			var excluded [][]int
+			if r.ID == "email" && r.boundary != nil {
+				excluded = emailNonAddressContext.FindAllStringSubmatchIndex(s, -1)
+				for _, span := range excluded {
+					if span[2] >= 0 {
+						// The host and terminator disambiguate adjacent prose,
+						// but only the userinfo prefix excludes email candidates.
+						span[1] = span[3]
+					}
+				}
+			}
+			exclusion := 0
 			for _, m := range r.re.FindAllStringSubmatchIndex(s, -1) {
 				a, b := m[0], m[1]
 				for i, n := range r.re.SubexpNames() {
@@ -253,6 +272,12 @@ func (d *regexDetector) Detect(ctx context.Context, segs []Segment) ([]Finding, 
 					}
 				}
 				if a == b {
+					continue
+				}
+				for exclusion < len(excluded) && excluded[exclusion][1] <= a {
+					exclusion++
+				}
+				if exclusion < len(excluded) && excluded[exclusion][0] < b {
 					continue
 				}
 				if r.numeric {

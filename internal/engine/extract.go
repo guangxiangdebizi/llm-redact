@@ -174,6 +174,10 @@ func requestRoots(protocol ProtocolID, options InspectionOptions) ([]requestRoot
 			{"instructions", input},
 			{"input", input},
 			{"prompt", object(responsesPromptField)},
+			{"user", textPosition},
+			{"metadata", object(anyFieldText)},
+			{"safety_identifier", textPosition},
+			{"prompt_cache_key", textPosition},
 		}
 		declarations = []requestRoot{{"tools", listOf(object(responsesToolField))}}
 	case ProtocolOpenAIChat:
@@ -182,6 +186,8 @@ func requestRoots(protocol ProtocolID, options InspectionOptions) ([]requestRoot
 			// Predicted Outputs: text the caller expects the reply to repeat,
 			// usually the file being edited.
 			{"prediction", field("content", textOrList(object(chatPartField(false))))},
+			{"user", textPosition},
+			{"metadata", object(anyFieldText)},
 		}
 		declarations = []requestRoot{
 			{"tools", listOf(object(chatToolField))},
@@ -194,6 +200,7 @@ func requestRoots(protocol ProtocolID, options InspectionOptions) ([]requestRoot
 		roots = []requestRoot{
 			{"system", anthropicContent("system")},
 			{"messages", listOf(object(anthropicMessageField))},
+			{"metadata", named("user_id")},
 		}
 		declarations = []requestRoot{{"tools", listOf(object(anthropicToolField))}}
 	case ProtocolGoogleGenerateContent:

@@ -21,7 +21,7 @@
 | `internal/engine/generic_secret.go` | `core/internal/privacy/generic_secret.go` | Apache-2.0 | 改写注释，保留熵、引用及示例值判断 |
 | `internal/engine/validators.go` | `core/internal/privacy/regex.go` 的校验辅助函数 | Apache-2.0 | 改写到独立包，保留校验逻辑 |
 | `internal/engine/regex.go` | `core/internal/privacy/regex.go` 的基础模式与 value 捕获思路 | Apache-2.0 | 改写规则调度，新增中文、凭据子规则和置信度 |
-| `internal/engine/extract.go` | `core/internal/privacy/extract.go` | Apache-2.0 | 改写类型引用，去除模型字段上下文，增加数值片段 |
+| `internal/engine/extract.go` | `core/internal/privacy/extract.go` | Apache-2.0 | 改写类型引用，去除模型字段上下文，增加数值片段及请求元数据位置 |
 | `internal/engine/extract_chat.go` | `core/internal/privacy/extract_chat.go` | Apache-2.0 | 保留位置白名单，工具文本启用结构校验 |
 | `internal/engine/extract_responses.go` | `core/internal/privacy/extract_responses.go` | Apache-2.0 | 改写协议类型，保留类型白名单 |
 | `internal/engine/extract_anthropic.go` | `core/internal/privacy/extract_anthropic.go` | Apache-2.0 | 去除专属系统提示头助手，保留签名块保护 |
@@ -29,7 +29,7 @@
 | `internal/engine/json_parse.go` | `core/internal/privacy/json_parse.go` | Apache-2.0 | 保留标准库语法检查、游标解析、重复键及深度检查 |
 | `internal/engine/structured_json.go` | `core/internal/privacy/structured_json.go` | Apache-2.0 | 保留字面量和转义对齐，调整辅助函数组织 |
 | `internal/engine/json_parse_test.go` | `core/internal/privacy/json_parse_test.go` | Apache-2.0 | 迁移全部解析器单测和独立 Token 参考 fuzz，调整包和协议名 |
-| `internal/engine/extract_whitelist_test.go` | `core/internal/privacy/extract_whitelist_test.go` | Apache-2.0 | 迁移全部抽取夹具和白名单测试；参与者 name 是本项目新增内容位置 |
+| `internal/engine/extract_whitelist_test.go` | `core/internal/privacy/extract_whitelist_test.go` | Apache-2.0 | 迁移全部抽取夹具和白名单测试；参与者 name 和请求元数据是本项目新增位置 |
 | `internal/engine/upstream_regex_test.go` | `core/internal/privacy/regex_test.go` | Apache-2.0 | 迁移基础覆盖、数值反例、包版本、坐标、取消、大量命中、引用过滤及生成凭据用例 |
 | `internal/engine/structured_json_test.go` | `core/internal/privacy/structured_json_test.go` 的字面量扫描用例 | Apache-2.0 | 迁移扫描和转义字节范围断言 |
 | `internal/engine/types.go`、`engine.go`、`document.go` | 行为参考 `types.go`、`engine.go`、`document.go` | Apache-2.0 行为参考 | 新写独立类型、策略执行、字节级 JSON 编辑与映射生成 |

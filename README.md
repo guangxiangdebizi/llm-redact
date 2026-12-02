@@ -108,7 +108,13 @@ llm-redact dry-run --protocol openai-responses < request.json
 | `private_address` | 开 | 是 | 外部 NER 返回的地址 |
 | `private_date` | 开 | 是 | 外部 NER 返回的日期 |
 
-后三类没有内置 NER 模型；启用开关只使检测器返回的候选参与策略。自定义 `credential` 分组同样默认不还原。下面示例关闭邮箱、显式开启 IP 还原，并提高身份证阈值：
+后三类没有内置 NER 模型；启用开关只使检测器返回的候选参与策略。自定义 `credential` 分组同样默认不还原。
+
+请求元数据也参与检测和改写：Chat 的 `user`、`metadata` 直接字符串值、`messages[].name`；Responses 的 `user`、`metadata` 直接字符串值、`safety_identifier`、`prompt_cache_key`；Anthropic 的 `metadata.user_id`。这些位置一律不还原，即使显式开启 kind 还原。同一原值在一个请求内共用占位符；正文与元数据同值时，正文也不回填。稳定性限于本次请求，不跨请求关联用户。Gemini 没有本库通用处理的等价元数据字段，不新增抽取位置。元数据对象的键、嵌套对象和非字符串值保持不动。
+
+URL authority 的 userinfo 不作为邮箱报告；`${...}`、`{{...}}` 模板不触发内置邮箱规则。真实 URL 密码仍按凭据检测，模板之外的主机名仍按域名规则检测。
+
+下面示例关闭邮箱、显式开启 IP 还原，并提高身份证阈值：
 
 ```go
 engine, err := redact.New(redact.Options{

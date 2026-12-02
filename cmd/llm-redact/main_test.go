@@ -61,7 +61,7 @@ func TestCLIInvalidCommandsAndArguments(t *testing.T) {
 func TestCLIFix1ExamplesAndEmptyArrays(t *testing.T) {
 	for _, tt := range []struct{ command, input, want string }{
 		{"scan", "a@b.cn", `"action":"redact"`},
-		{"scan", "redis://:Pa55w0rd@cache.lan:6379", `"suppression":"overlapped_by:common_secret"`},
+		{"scan", "redis://:Pa55w0rd@cache.lan:6379", `"rule":"url_password"`},
 		{"scan", "11010119900307451X", `"suppression":"overlapped_by:cn_id_card"`},
 		{"scan", "ordinary text", "[]\n"},
 		{"dry-run", "ordinary text", `"findings":[]`},
@@ -73,6 +73,9 @@ func TestCLIFix1ExamplesAndEmptyArrays(t *testing.T) {
 		}
 		if tt.input == "ordinary text" && strings.Contains(out.String(), "null") {
 			t.Fatal(out.String())
+		}
+		if strings.HasPrefix(tt.input, "redis://") && strings.Contains(out.String(), `"kind":"email"`) {
+			t.Fatal("URL userinfo reported as email", out.String())
 		}
 	}
 	var out bytes.Buffer

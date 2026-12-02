@@ -21,7 +21,7 @@ type whitelistFixture struct {
 
 func whitelistFixtures() []whitelistFixture {
 	return []whitelistFixture{
-		{"anthropic", ProtocolAnthropicMessages, `{"model":"NEVER","metadata":{"user_id":"NEVER"},
+		{"anthropic", ProtocolAnthropicMessages, `{"model":"NEVER","metadata":{"user_id":"READ","unknown":"NEVER"},
  "mcp_servers":[{"type":"url","name":"NEVER","url":"NEVER","authorization_token":"NEVER"}],
  "system":[{"type":"text","text":"READ","cache_control":{"type":"ephemeral"}}],
  "messages":[
@@ -72,7 +72,7 @@ func whitelistFixtures() []whitelistFixture {
   {"type":"mcp_toolset","mcp_server_name":"NEVER"},
   {"type":"web_search_20250305","name":"NEVER","allowed_domains":["NEVER"]}
  ]}`},
-		{"chat", ProtocolOpenAIChat, `{"model":"NEVER","user":"NEVER","messages":[
+		{"chat", ProtocolOpenAIChat, `{"model":"NEVER","user":"READ","metadata":{"contact":"READ","nested":{"contact":"NEVER"}},"messages":[
   {"role":"system","name":"NEVER","content":"READ"},
   {"role":"developer","content":[{"type":"text","text":"READ"}]},
   {"role":"user","name":"READ","unknown":"NEVER","content":[
@@ -111,6 +111,7 @@ func whitelistFixtures() []whitelistFixture {
  "prediction":{"type":"content","content":[{"type":"text","text":"READ"},{"type":"future_part","text":"NEVER"}]}}`},
 		{"chat/prediction_string", ProtocolOpenAIChat, `{"messages":[{"role":"user","content":"READ"}],"prediction":{"type":"content","content":"READ"}}`},
 		{"responses", ProtocolOpenAIResponses, `{"model":"NEVER","previous_response_id":"NEVER","instructions":"READ",
+ "user":"READ","metadata":{"contact":"READ","list":["NEVER"]},"safety_identifier":"READ","prompt_cache_key":"READ",
  "prompt":{"id":"NEVER","version":"NEVER","variables":{"customer":"READ","file_id":"READ",
   "note":{"type":"input_text","text":"READ"},"doc":{"type":"input_file","file_id":"NEVER","filename":"READ"},"pic":{"type":"input_image","image_url":"NEVER"}}},
  "input":[

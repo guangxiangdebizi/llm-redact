@@ -41,12 +41,14 @@ JSON Pointer 用 `~0` 表示 `~`、`~1` 表示 `/`。数组元素使用十进制
 
 | 协议 | 入口函数 | 读取内容 | 保留不动 |
 |---|---|---|---|
-| Chat | `chatMessageField` | message 文本、refusal、无签名推理、工具 arguments、工具结果、prediction；独立读取参与者 name | model、call ID、工具名、媒体、签名 |
-| Responses | `responsesItemField` | instructions、文本 input、消息内容、function_call arguments、工具输出、已知文本结果 | 引用项 ID、encrypted_content、未知 item、工具身份 |
-| Anthropic | `anthropicBlockField` | system、text、无签名 thinking、tool_use input、tool_result、文本 document source | 有签名的 assistant thinking、图片、证书式签名字段、未知块 |
+| Chat | `chatMessageField` | message 文本、refusal、无签名推理、工具 arguments、工具结果、prediction；独立读取参与者 name；顶层 user 和 metadata 字符串值 | model、call ID、工具名、媒体、签名 |
+| Responses | `responsesItemField` | instructions、文本 input、消息内容、function_call arguments、工具输出、已知文本结果；user、metadata 字符串值、safety_identifier、prompt_cache_key | 引用项 ID、encrypted_content、未知 item、工具身份 |
+| Anthropic | `anthropicBlockField` | system、text、无签名 thinking、tool_use input、tool_result、文本 document source、metadata.user_id | 有签名的 assistant thinking、图片、证书式签名字段、未知块 |
 | Gemini | `geminiPartField` | systemInstruction、parts.text、代码、functionCall.args、functionResponse.response | 函数名、thought signatures、inlineData、fileData、视频元数据 |
 
 REST 的 camelCase 和协议支持的 snake_case 形式均由对应抽取器处理。工具声明默认跳过，`Options.InspectToolDeclarations` 开启后检查描述、示例和 JSON Schema 的文本字段，不改 schema 的属性名、类型、枚举和 pattern。
+
+元数据由 `requestRoots` 明确列出，Chat 的参与者 name 由 `extractDocument` 独立读取。Chat / Responses 的 `metadata` 只读取直接字符串值，不递归扫描对象或数组，不改键或其他类型；Anthropic 只读取 `metadata.user_id` 字符串。Responses compact 沿用 Responses 的元数据位置。Gemini 没有本库通用处理的等价元数据字段，因此不新增位置，也不猜测未知字段。
 
 工具载荷中的业务字段名由调用方定义，不能把一个普通的 `id` 字符串当成协议 ID 而跳过。`payload` 会遍历这些业务字符串；`isNonTextMediaChild` 按媒体形状排除非文本数据。直接的 JSON 数值也形成片段。
 
@@ -66,6 +68,8 @@ REST 的 camelCase 和协议支持的 snake_case 形式均由对应抽取器处�
 - `validIDDate` 校验身份证日期；`idChecksum` 使用 ISO 7064 MOD 11-2 权重和映射表。
 - `usccChecksum` 使用 GB 32100 的 31 字符表和 MOD 31 权重。
 - `validators.go` 保留 Luhn、常见银行卡分组、IBAN 模 97、IP 和 HTTP URL 校验。
+
+内置邮箱规则先计算非邮箱上下文区间：`scheme://...@` 的 userinfo 前缀，以及 `${...}`、`{{...}}` 模板。URL 前缀不跨路径、查询、片段、空白、引号或尖括号；后接主机和可选数字端口，逗号、分号及中文句读可结束 URL，避免吞入相邻邮箱。排除范围只到 userinfo 结束的 `@`，不含主机。候选与排除区间相交时直接跳过，不产生被抑制的邮箱记录。区间按序生成，邮箱候选用单向游标判定相交，避免为每个候选重扫全文。路径、查询和相邻文本仍可命中邮箱；模板外的主机域名与真实 URL 密码继续由各自规则检测。自定义正则不使用此内置邮箱过滤。
 
 日期无效的身份证直接丢弃。身份证或信用代码校验错误时给 0.85，校验正确时给 1；策略阈值决定是否执行。
 
@@ -167,7 +171,7 @@ kind 注册表由 `Kinds` 和 `KindRegistry` 提供中英文名、分组、规�
 
 `structured_json.go:alignStructuredFindings` 把工具 JSON 中的候选裁到它覆盖的字面量：字符串不拆转义，数字扩成完整字面量，纯语法命中丢弃。跨多个字段的命中保留覆盖的值，避免一起吞掉语法或无关 key。
 
-`overlap.go:suppressOverlaps` 先处理同一区间的分类冲突。可执行候选按 `cn_id_card > cn_uscc > payment_card > cn_mobile > landline > 其他` 选主分类，其余保留为 `overlapped_by:<kind>`。较低分类的 block、凭据标记和禁止还原限制仍传给主分类。URL 密码优先抑制与其重叠的 email；否则密码和 host 会被错误地一起当成邮箱。UnionPay 兜底不覆盖其他有效分类。
+`overlap.go:suppressOverlaps` 先处理同一区间的分类冲突。可执行候选按 `cn_id_card > cn_uscc > payment_card > cn_mobile > landline > 其他` 选主分类，其余保留为 `overlapped_by:<kind>`。较低分类的 block、凭据标记和禁止还原限制仍传给主分类。内置邮箱在检测时已排除 URL userinfo；其他检测器返回的重叠 email 仍由 URL 密码优先抑制。UnionPay 兜底不覆盖其他有效分类。
 
 `run` 再对每个片段的 redact 区间取并集，避免重复替换和偏移漂移。相邻但不重叠的区间不合并。并集内任一有效分类不允许还原，则整个并集不还原；只要有凭据参与，就使用 SECRET 形状。warn 和 allow 候选不扩张 redact 并集。
 
@@ -186,7 +190,9 @@ kind 注册表由 `Kinds` 和 `KindRegistry` 提供中英文名、分组、规�
 
 分配前检查原始请求、解码后的协议文本、嵌套 JSON 字符串和已有映射。候选不得是原文子串，也不得与已分配 token 相同或互为前缀。冲突时递增 counter 重算。IPv4 只有 762 个主机地址，1024 次冲突后改用语义 token，避免空间耗尽时无限重试。
 
-替换前先汇总所有精确字节相同的值，每个值共用一个 token。还原许可取所有出现位置的 AND；任一位置含凭据时选 SECRET。未涉及凭据的跨 kind 同值沿用首个出现位置的类别。不同号码格式、邮箱大小写或百分号编码不做语义归一化，避免还原改变原来的写法。`NoRestorePaths` 支持路径分量 `*` 和前缀匹配，默认保护 `/messages/*/name`；正文与 name 同值时两处均禁止还原。
+替换前先汇总所有精确字节相同的值，每个值共用一个 token。还原许可取所有出现位置的 AND；任一位置含凭据时选 SECRET。未涉及凭据的跨 kind 同值沿用首个出现位置的类别。不同号码格式、邮箱大小写或百分号编码不做语义归一化，避免还原改变原来的写法。JSON 字符串先解码，所以普通字符与其 Unicode 转义写法共用映射。
+
+`NoRestorePaths` 支持路径分量 `*` 和前缀匹配。内置禁止还原路径为 `/messages/*/name`、`/user`、`/metadata`、`/safety_identifier`、`/prompt_cache_key`。用户配置的路径与内置路径叠加；空列表或 `Restore=true` 不能解除这些限制。前缀按完整路径分量匹配，`/user_label` 不会被 `/user` 覆盖。正文与元数据同值时，两处都不回填；生成前先聚合限制，因此不依赖字段出现顺序。占位符稳定性限于本次请求，随机会话密钥不提供跨请求用户关联。
 
 禁止还原条目只导出 token、kind 和 restore=false，不保存 value。返回会话前清除生成密钥及按原值索引的临时表。新映射版本为 2；`ParseSession` 仍接受版本 1 的 `RDX_<32hex>_<n>_END`，按映射原有 Restore 标记处理。
 

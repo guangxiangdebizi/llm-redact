@@ -292,7 +292,9 @@ func (e *Engine) ScanContext(ctx context.Context, text string) ([]Finding, error
 	return f, err
 }
 func metadataPath(path string, prefixes []string) bool {
-	all := append([]string{"/messages/*/name"}, prefixes...)
+	all := append([]string{
+		"/messages/*/name", "/user", "/metadata", "/safety_identifier", "/prompt_cache_key",
+	}, prefixes...)
 	parts := strings.Split(path, "/")
 	for _, p := range all {
 		want := strings.Split(strings.TrimSuffix(p, "/"), "/")

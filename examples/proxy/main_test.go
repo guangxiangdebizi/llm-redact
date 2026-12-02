@@ -21,21 +21,27 @@ func TestProxyActualHTTPJSONAndSSE(t *testing.T) {
 				if err != nil {
 					t.Error(err)
 				}
-				if strings.Contains(string(raw), "13900000000") || strings.Contains(string(raw), "Q7mR2vZ9pL4nX8cK1dF6") {
+				if strings.Contains(string(raw), "13900000000") || strings.Contains(string(raw), "Q7mR2vZ9pL4nX8cK1dF6") || strings.Contains(string(raw), "li@corp-example.cn") {
 					t.Error("upstream received original")
 				}
 				if r.Header.Get("Accept-Encoding") != "identity" {
 					t.Error("compression")
 				}
 				var request struct {
+					User     string            `json:"user"`
+					Metadata map[string]string `json:"metadata"`
 					Messages []struct {
 						Content string `json:"content"`
+						Name    string `json:"name"`
 					} `json:"messages"`
 				}
 				if err := json.Unmarshal(raw, &request); err != nil {
 					t.Error(err)
 				}
 				text := request.Messages[0].Content
+				if request.User == "" || request.User != request.Metadata["contact"] || request.User != request.Messages[0].Name || !strings.Contains(text, request.User) {
+					t.Error("metadata and content did not share a placeholder", string(raw))
+				}
 				if stream {
 					w.Header().Set("Content-Type", "text/event-stream")
 					for _, piece := range []string{text[:16], text[16:]} {
@@ -54,13 +60,13 @@ func TestProxyActualHTTPJSONAndSSE(t *testing.T) {
 			engine, _ := redact.New(redact.Options{})
 			p := httptest.NewServer(&proxy{engine: engine, target: target, client: upstream.Client()})
 			defer p.Close()
-			response, err := http.Post(p.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"messages":[{"role":"user","content":"13900000000 api_key=Q7mR2vZ9pL4nX8cK1dF6"}]}`))
+			response, err := http.Post(p.URL+"/v1/chat/completions", "application/json", strings.NewReader(`{"user":"li@corp-example.cn","metadata":{"contact":"li@corp-example.cn"},"messages":[{"role":"user","name":"li@corp-example.cn","content":"13900000000 api_key=Q7mR2vZ9pL4nX8cK1dF6 li@corp-example.cn"}]}`))
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer response.Body.Close()
 			raw, err := io.ReadAll(response.Body)
-			if err != nil || response.StatusCode != 200 || !strings.Contains(string(raw), "13900000000") || strings.Contains(string(raw), "Q7mR2vZ9pL4nX8cK1dF6") {
+			if err != nil || response.StatusCode != 200 || !strings.Contains(string(raw), "13900000000") || strings.Contains(string(raw), "Q7mR2vZ9pL4nX8cK1dF6") || strings.Contains(string(raw), "li@corp-example.cn") || !strings.Contains(string(raw), "@private.invalid") {
 				t.Fatal(response.StatusCode, string(raw), err)
 			}
 		})
