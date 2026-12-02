@@ -176,3 +176,35 @@ func TestSSEErrorsAndIncompletePrefix(t *testing.T) {
 		t.Fatal("cancellation")
 	}
 }
+
+func TestGeminiThoughtAndTextChannelsAreIndependent(t *testing.T) {
+	s, token := testSession(t)
+	mid := len(token) / 2
+	chunk := func(text string, thought bool) string {
+		return eventJSON(map[string]any{"candidates": []any{map[string]any{"index": 0, "content": map[string]any{"parts": []any{map[string]any{"text": text, "thought": thought}}}}}})
+	}
+	input := chunk(token[:mid], true) + chunk(token[mid:], false) + chunk(token[mid:], true)
+	var out bytes.Buffer
+	if err := s.RestoreSSE(t.Context(), ProtocolGoogleGenerateContent, strings.NewReader(input), &out); err != nil {
+		t.Fatal(err)
+	}
+	parts := map[bool]string{}
+	for _, event := range decodedEvents(t, out.String()) {
+		p := event["candidates"].([]any)[0].(map[string]any)["content"].(map[string]any)["parts"].([]any)[0].(map[string]any)
+		parts[p["thought"].(bool)] += p["text"].(string)
+	}
+	if parts[true] != "13900000000" || parts[false] != token[mid:] {
+		t.Fatal(parts)
+	}
+}
+
+func TestSSEChannelLimit(t *testing.T) {
+	s, token := testSession(t)
+	var input strings.Builder
+	for i := 0; i < 1025; i++ {
+		input.WriteString(eventJSON(chatDelta(i, token)))
+	}
+	if err := s.RestoreSSE(t.Context(), ProtocolOpenAIChat, strings.NewReader(input.String()), io.Discard); err == nil {
+		t.Fatal("unbounded channels")
+	}
+}

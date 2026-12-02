@@ -66,7 +66,7 @@ func builtins() *regexDetector {
 	add("app_secret", "common_secret", `(?i)\b(?:appsecret|app_secret|client_secret)["']?\s*[:=]\s*["']?(?P<value>[A-Za-z0-9_./+=-]{12,})`, false, plausibleGenericSecret, genericSecretBoundary)
 	add("app_secret_prose", "common_secret", `(?:飞书|钉钉)(?:应用)?密钥(?:是|为)?[ ：:=]*(?P<value>[A-Za-z0-9_./+=-]{12,})`, false, plausibleGenericSecret, genericSecretBoundary)
 	add("jwt", "common_secret", `eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+`, false, secretShape, func(s string, a, b int) bool {
-		return validBase64URLRunBoundary(s, a, b) && (a == 0 || s[a-1] != '.') && (b == len(s) || s[b] != '.')
+		return validBase64URLRunBoundary(s, a, b) && (a == 0 || s[a-1] != '.') && (b+1 >= len(s) || s[b] != '.' || !isBase64URLByte(s[b+1]))
 	})
 	add("pem_private_key", "common_secret", `(?s)-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----`, false, validPEM, nil)
 	add("env_secret", "common_secret", `(?im)(?:^|[; \t])(?:export[ \t]+)?["']?[A-Z_][A-Z0-9_]*_(?:PASSWORD|SECRET|TOKEN|KEY)["']?[ \t]*=[ \t]*["']?(?P<value>[A-Za-z0-9_./+=!@#$%^&*?-]{12,})`, false, plausibleGenericSecret, genericSecretBoundary)

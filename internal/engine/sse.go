@@ -171,7 +171,11 @@ func deltaFields(protocol ProtocolID, root map[string]any) ([]deltaField, []stri
 			content := objectMap(c["content"])
 			for j, v := range array(content["parts"]) {
 				p := objectMap(v)
-				add(p, "text", "/candidates/"+strconv.Itoa(i)+"/content/parts/"+strconv.Itoa(j), prefix+strconv.Itoa(j))
+				mode := "text"
+				if p["thought"] == true {
+					mode = "thought"
+				}
+				add(p, "text", "/candidates/"+strconv.Itoa(i)+"/content/parts/"+strconv.Itoa(j), prefix+strconv.Itoa(j)+":"+mode)
 			}
 			if c["finishReason"] != nil || c["finish_reason"] != nil {
 				flush = append(flush, prefix)
@@ -279,6 +283,9 @@ func (s *Session) RestoreSSE(ctx context.Context, protocol ProtocolID, r io.Read
 				e.pieces = append(e.pieces, p)
 				l := lanes[f.channel]
 				if l == nil {
+					if len(lanes) >= 1024 {
+						return fmt.Errorf("SSE channel limit")
+					}
 					l = &streamLane{}
 					lanes[f.channel] = l
 				}

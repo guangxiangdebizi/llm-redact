@@ -195,13 +195,13 @@ kind 注册表由 `Kinds` 和 `KindRegistry` 提供中英文名、分组、规�
 | Chat 工具 | choice.index + tool_call.index |
 | Responses | output_index + content_index + 增量类型 |
 | Anthropic | content block index + 增量字段 |
-| Gemini 文本 | candidate.index + part 下标 |
+| Gemini 文本 | candidate.index + part 下标 + thought 标记 |
 
 每个 `streamLane` 只拼接本通道的文本。`drain` 在 token 开始处的词法状态决定是否做内层 JSON 转义。完整 token 的原值写回开始事件的对应字段，后续事件删掉已经消费的 token 字节；其他内容仍留在自己的事件里。
 
 全局事件队列在有未决前缀时等待，直到队首事件可安全输出。不同通道不会误拼 token。一个 choice 或 block 结束时只 flush 对应通道；全局完成或 EOF 时 flush 剩余通道，再按顺序输出。done / completed 的完整快照独立还原，不当作增量重复追加。
 
-每个事件最多 1 MiB；未决队列最多 1024 个事件或 8 MiB，超过即返回错误。写出一个事件后，如果下游实现 Flush，就立刻刷新。读取阻塞的取消由调用方关闭 reader 或 HTTP 请求的 context 完成。
+每个事件最多 1 MiB；未决队列最多 1024 个事件或 8 MiB，同时保留的通道最多 1024 个，超过即返回错误。写出一个事件后，如果下游实现 Flush，就立刻刷新。读取阻塞的取消由调用方关闭 reader 或 HTTP 请求的 context 完成。
 
 ## 13. 性能与验证入口
 

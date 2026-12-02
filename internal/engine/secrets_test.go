@@ -24,6 +24,7 @@ func TestSecretSubrulesValueSpans(t *testing.T) {
 		{"app_secret_prose", "飞书应用密钥是 " + generatedSecret, generatedSecret},
 		{"app_secret_prose", "钉钉密钥 " + generatedSecret, generatedSecret},
 		{"jwt", jwt, jwt},
+		{"jwt", jwt + ".", jwt},
 		{"pem_private_key", pem, pem},
 		{"env_secret", "export DB_PASSWORD='" + generatedSecret + "'", generatedSecret},
 		{"env_secret", "SERVICE_SECRET=" + generatedSecret, generatedSecret},
