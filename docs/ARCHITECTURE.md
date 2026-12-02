@@ -151,13 +151,13 @@ start / end 是片段原始 UTF-8 字节偏移，半开区间。例中的“前�
 
 `Engine.New` 按以下顺序注册：`builtin`、`internal_domain`、可选 `internal_suffixes`、每条自定义正则、每个词典、每个外部检测器、调用方额外注册项。ID 必须唯一。`Policy.Detectors` 未列出的 ID 默认开启。`DetectorIDs` 返回执行顺序。
 
-kind 注册表由 `Kinds` 和 `KindRegistry` 提供中英文名、分组、规则标记、默认开关、默认动作和自定义标记。源配置中的未知 kind 自动登记为 business 分组；`Options.CustomKinds` 可提供完整定义。内置 NER kind 默认关闭，使用外部模型时需显式开启。
+kind 注册表由 `Kinds` 和 `KindRegistry` 提供中英文名、分组、规则标记、默认开关、默认动作和自定义标记。源配置中的未知 kind 自动登记为 business 分组；`Options.CustomKinds` 可提供完整定义。全部内置 kind 默认开启，预置 NER 类别仍需检测器产生候选。
 
-`kindPolicy` 按零值默认补齐：全局动作 redact、最低置信度 0.80、普通 kind 可还原、凭据 kind 不还原。新增中文 kind 默认启用；其他原有规则类默认只启用 common_secret。指针字段 nil 表示继承，false 和 0 都是有效显式值。
+`kindPolicy` 按零值默认补齐：全局动作 redact、最低置信度 0.80、凭据及 ip_address 不还原、其余 kind 可还原。指针字段 nil 表示继承，false 和 0 都是有效显式值。
 
 动作优先级是：命中自带动作 > 显式 kind 动作 > 全局动作。整体决策按 block > redact > warn > allow。开关、阈值或白名单抑制先于执行动作。allow / warn 不创建映射；block 不返回可发送请求体。observe 保留假设决策，但执行决策固定为 allow，原文不变且会话为 nil。
 
-`Enabled=false` 关闭整个策略，不调用检测器。启用时，扫描返回所有合法候选，包括 `low_confidence`、`kind_disabled`、`json_numeric_key`、`allowlisted`、`covered`、`observe` 等原因。结果最后按片段和起始偏移稳定排序，保留检测器和子规则来源。
+`Enabled=false` 关闭整个策略，不调用检测器。启用时，扫描返回所有合法候选，包括 `low_confidence`、`kind_disabled`、`json_numeric_key`、`allowlisted`、`overlapped_by:<kind>`、`observe` 等原因。结果最后按片段和起始偏移稳定排序，保留检测器和子规则来源。无候选时返回非 nil 空切片，JSON 为 `[]`。
 
 `Config.Resolve` 的层次是 global → group → individual，scope 都是普通字符串 ID。`MergePolicies` 对标量继承、对 kinds 的每个属性和 detectors 的每个 key 合并；非 nil 的列表替换上层列表，显式空列表清空。
 
@@ -167,17 +167,36 @@ kind 注册表由 `Kinds` 和 `KindRegistry` 提供中英文名、分组、规�
 
 `structured_json.go:alignStructuredFindings` 把工具 JSON 中的候选裁到它覆盖的字面量：字符串不拆转义，数字扩成完整字面量，纯语法命中丢弃。跨多个字段的命中保留覆盖的值，避免一起吞掉语法或无关 key。
 
-执行前，`run` 对每个片段的 redact 区间取并集，避免重复替换和偏移漂移。并集内任一分类不允许还原，则整个并集不还原。warn 和 allow 候选仍留在报告中，不改变 redact 并集。
+`overlap.go:suppressOverlaps` 先处理同一区间的分类冲突。可执行候选按 `cn_id_card > cn_uscc > payment_card > cn_mobile > landline > 其他` 选主分类，其余保留为 `overlapped_by:<kind>`。较低分类的 block、凭据标记和禁止还原限制仍传给主分类。URL 密码优先抑制与其重叠的 email；否则密码和 host 会被错误地一起当成邮箱。UnionPay 兜底不覆盖其他有效分类。
 
-`restore.go:newSession` 用 `crypto/rand` 产生 128 位会话命名空间。占位符格式为 `RDX_<32个小写十六进制字符>_<序号>_END`。它只含安全 ASCII，不需要 JSON 或 URL 特殊转义，尾标识用于辨别完整 token。生成前检查原请求不包含该命名空间。
+`run` 再对每个片段的 redact 区间取并集，避免重复替换和偏移漂移。相邻但不重叠的区间不合并。并集内任一有效分类不允许还原，则整个并集不还原；只要有凭据参与，就使用 SECRET 形状。warn 和 allow 候选不扩张 redact 并集。
 
-每处替换分配独立 token，不按原值去重。这样，同一个号码在正文和 `/messages/*/name` 出现时可以分别允许和禁止还原。`NoRestorePaths` 支持按路径分量的 `*` 和前缀匹配，默认保护参与者 name。禁止还原的条目不保存原值。
+占位符同时承担类型提示和精确映射键的作用。普通 token 为 `<PRIVATE_<KIND>_<16hex>>`，如 `<PRIVATE_CN_MOBILE_0123456789abcdef>`；凭据为 `<SECRET_<16hex>>`。模型可以看到数据类别，而不需要知道原值。email、url、ip_address 默认采用 natural 风格，保留文本中的格式线索：
 
-普通字符串只替换候选字节。工具 JSON 的数字会被写成带引号的字符串 token，再校验工具 JSON。所有替换成功后才返回正文和 Session；失败不返回部分改写结果。
+| 类别 | 形状 | 设计理由 |
+|---|---|---|
+| email | `redacted-<12hex>@private.invalid` | 保留邮箱结构，使用保留域名 |
+| url | `https://private.invalid/r/<16hex>` | 保留 URI 结构，不指向真实服务 |
+| IPv4 | `192.0.2.0/24`、`198.51.100.0/24`、`203.0.113.0/24` 中的主机地址 | 使用 RFC 5737 文档网段，不生成任意公网或私网地址 |
+| IPv6 | `2001:db8::/32` 中的地址 | 使用 IPv6 文档前缀 |
+
+`Policy.Style` 设置全局风格，`KindPolicy.Style` 覆盖单个类别；值为 `token` 或 `natural`。没有 natural 定义的 kind 回退到 token；凭据始终使用 SECRET。
+
+`newSession` 用 `crypto/rand` 生成 256 位密钥。`digest` 计算 `HMAC-SHA256(key, "llm-redact/v2\0" || uint64be(counter) || value)`，counter 初始为 0。固定宽度计数器避免拼接歧义。普通 token 和 URL 取前 64 位，邮箱取前 48 位。IPv4 根据摘要选择三个网段及 1–254 主机号；IPv6 保留前 32 位文档前缀，后 96 位来自摘要。
+
+分配前检查原始请求、解码后的协议文本、嵌套 JSON 字符串和已有映射。候选不得是原文子串，也不得与已分配 token 相同或互为前缀。冲突时递增 counter 重算。IPv4 只有 762 个主机地址，1024 次冲突后改用语义 token，避免空间耗尽时无限重试。
+
+替换前先汇总所有精确字节相同的值，每个值共用一个 token。还原许可取所有出现位置的 AND；任一位置含凭据时选 SECRET。未涉及凭据的跨 kind 同值沿用首个出现位置的类别。不同号码格式、邮箱大小写或百分号编码不做语义归一化，避免还原改变原来的写法。`NoRestorePaths` 支持路径分量 `*` 和前缀匹配，默认保护 `/messages/*/name`；正文与 name 同值时两处均禁止还原。
+
+禁止还原条目只导出 token、kind 和 restore=false，不保存 value。返回会话前清除生成密钥及按原值索引的临时表。新映射版本为 2；`ParseSession` 仍接受版本 1 的 `RDX_<32hex>_<n>_END`，按映射原有 Restore 标记处理。
+
+普通字符串只替换候选字节。工具 JSON 数字写成带引号的字符串 token，再校验 JSON。`<`、`>` 在外层 JSON 中可能编码为 `\u003c`、`\u003e`；还原器在解码后的字符串上匹配，不依赖原始 JSON 字面形式。所有替换成功后才返回正文和 Session；失败不返回部分改写结果。
 
 ## 11. JSON 和纯文本还原
 
-`Session.RestoreText` 做一次同步替换，不递归展开原值内看起来像 token 的文本。只读取 Restore=true 的条目。`ParseSession` 严格校验版本、token 形状、重复 token 和 UTF-8。
+`Session.RestoreText` 做一次同步替换，不递归展开原值内看起来像 token 的文本。只读取 Restore=true 的条目。`ParseSession` 严格校验版本、token 形状、重复或前缀歧义、UTF-8，以及不可还原条目不得带 value。新旧版本都不根据当前默认策略重新解释 Restore 标记。
+
+匹配使用映射中的精确字节，不归一化模型改写后的大小写、IPv6 写法或 HTML 实体。自然形状不是身份认证标记；模型凭空生成恰好同值的地址也会匹配。生成时的原文冲突检查与 IP 默认不还原共同减少误还原。
 
 `RestoreResponse` 用回复白名单寻找文本，不修改响应 ID、工具名、媒体和签名。`restoreContent` 识别本身是 JSON 的字符串并在叶子层还原，由内到外各编码一次，避免原值中的引号、反斜杠或换行破坏 function.arguments 等嵌套 JSON。
 

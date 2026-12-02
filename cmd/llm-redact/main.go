@@ -95,7 +95,7 @@ func run(args []string, in io.Reader, out io.Writer) error {
 		}
 		session := result.Session
 		if session == nil {
-			session = &redact.Session{Version: 1}
+			session = &redact.Session{Version: 2, Entries: []redact.Entry{}}
 		}
 		raw, err := redact.MarshalSession(session)
 		if err != nil {

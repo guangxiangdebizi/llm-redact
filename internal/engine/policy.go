@@ -12,8 +12,12 @@ import (
 
 var idPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
 
-func validID(s string) bool { return idPattern.MatchString(s) }
+func validID(s string) bool    { return idPattern.MatchString(s) }
+func validStyle(s string) bool { return s == "" || s == "token" || s == "natural" }
 func validatePolicy(p Policy) error {
+	if !validStyle(p.Style) {
+		return fmt.Errorf("invalid placeholder style")
+	}
 	if p.Action != "" && !p.Action.Valid() {
 		return fmt.Errorf("invalid policy action")
 	}
@@ -22,7 +26,7 @@ func validatePolicy(p Policy) error {
 		return fmt.Errorf("invalid confidence")
 	}
 	for k, v := range p.Kinds {
-		if !validID(string(k)) || v.Action != "" && !v.Action.Valid() || !validConfidence(v.MinConfidence) {
+		if !validID(string(k)) || !validStyle(v.Style) || v.Action != "" && !v.Action.Valid() || !validConfidence(v.MinConfidence) {
 			return fmt.Errorf("invalid kind policy %q", k)
 		}
 	}
@@ -46,6 +50,9 @@ func MergePolicies(layers ...Policy) Policy {
 	out.Kinds = map[Kind]KindPolicy{}
 	out.Detectors = map[string]bool{}
 	for _, p := range layers {
+		if p.Style != "" {
+			out.Style = p.Style
+		}
 		if p.Enabled != nil {
 			out.Enabled = Bool(*p.Enabled)
 		}
@@ -72,6 +79,9 @@ func MergePolicies(layers ...Policy) Policy {
 		}
 		for k, v := range p.Kinds {
 			old := out.Kinds[k]
+			if v.Style != "" {
+				old.Style = v.Style
+			}
 			if v.Enabled != nil {
 				old.Enabled = Bool(*v.Enabled)
 			}

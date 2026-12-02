@@ -69,7 +69,7 @@ func TestNoRestoreMetadataAndCredentials(t *testing.T) {
 	e, _ := New(Options{})
 	body := []byte(`{"messages":[{"role":"user","name":"13900000000","content":"13900000000 api_key=` + generatedSecret + `"}]}`)
 	r, err := e.RedactRequest(ProtocolOpenAIChat, body)
-	if err != nil || len(r.Session.Entries) != 3 {
+	if err != nil || len(r.Session.Entries) != 2 {
 		t.Fatal(r, err)
 	}
 	var restored []string
@@ -84,15 +84,15 @@ func TestNoRestoreMetadataAndCredentials(t *testing.T) {
 			}
 		}
 	}
-	if len(restored) != 1 || len(blocked) != 2 {
+	if len(restored) != 0 || len(blocked) != 2 {
 		t.Fatal(r.Session)
 	}
-	if s := r.Session.RestoreText(strings.Join(append(restored, blocked...), " ")); strings.Count(s, "13900000000") != 1 || strings.Contains(s, generatedSecret) {
+	if s := r.Session.RestoreText(strings.Join(append(restored, blocked...), " ")); strings.Contains(s, "13900000000") || strings.Contains(s, generatedSecret) {
 		t.Fatal(s)
 	}
 	raw, _ := MarshalSession(r.Session)
 	copy, err := ParseSession(raw)
-	if err != nil || copy.RestoreText(restored[0]) != "13900000000" {
+	if err != nil || copy.RestoreText(blocked[0]) != blocked[0] {
 		t.Fatal(err)
 	}
 	e, _ = New(Options{Policy: Policy{NoRestorePaths: []string{"/messages/*/content"}}})

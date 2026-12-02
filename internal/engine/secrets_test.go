@@ -88,7 +88,7 @@ func TestSecretExamplesReferencesAndBoundaries(t *testing.T) {
 		"-----BEGIN PUBLIC KEY-----\nUXdtUjJ2WjlwTDRuWDhjSzFkRjY=\n-----END PUBLIC KEY-----",
 		"-----BEGIN CERTIFICATE-----\nUXdtUjJ2WjlwTDRuWDhjSzFkRjY=\n-----END CERTIFICATE-----",
 		"-----BEGIN RSA PRIVATE KEY-----\nUXdtUjJ2WjlwTDRuWDhjSzFkRjY=\n-----END EC PRIVATE KEY-----",
-		"redis://:your_api_key_here@db.example.com", "LTAIyour_api_key_here01234", "glpat-fake_token_for_ci_42xx",
+		"redis://:${API_KEY}@db.example.com", "LTAIyour_api_key_here01234", "glpat-fake_token_for_ci_42xx",
 	} {
 		for _, f := range candidates(t, s, "common_secret") {
 			t.Errorf("false positive %q: %+v", s, f)

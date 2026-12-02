@@ -4,7 +4,9 @@
 
 ## 默认值
 
-默认开启 `common_secret`、`cn_mobile`、`landline`、`cn_id_card`、`cn_uscc`。默认动作 redact，最低置信度 0.80。普通 kind 默认可还原；凭据 kind 默认不可还原。其他内置 kind 可以通过 `Policy.Kinds` 开启。
+全部内置 kind 默认开启。默认动作 redact，最低置信度 0.80。凭据和 `ip_address` 默认不可还原，其余默认可还原。完整默认表见 [README](../README.md#默认-kind-表)。预置 NER kind 仍需要外部检测器。
+
+同一区间按 `cn_id_card > cn_uscc > payment_card > cn_mobile > landline > 其他` 选择主分类；仅在可执行候选中选择。被覆盖候选保留，标记 `overlapped_by:<kind>`。其他类别同级时先比较置信度，再按 kind 名排序；同 kind 同置信度保留先注册的来源。UnionPay 兜底不压过其他有效分类。较低优先级命中的 block 或不可还原限制不会因分类抑制而丢失。不同区间的部分重叠仍取脱敏并集。
 
 内置正则的检测器 ID 为 `builtin`。内部域名检测器 ID 为 `internal_domain`，配置后缀检测器 ID 为 `internal_suffixes`。每个命中同时报告稳定的 `Rule` 子规则名。
 
@@ -37,7 +39,7 @@
 
 ## 凭据：统一 kind `common_secret`
 
-下表均经过示例值过滤。`your_api_key_here`、`fake_token_for_ci_42`、模板和配置引用保留。
+除 `url_password` 外，下表经过示例值过滤。通用凭据规则保留 `your_api_key_here`、`fake_token_for_ci_42`、模板和配置引用。
 
 | 稳定子规则名 | 匹配内容 | 附加条件 | 虚构示例 |
 |---|---|---|---|
@@ -54,9 +56,11 @@
 | `pem_private_key` | 普通、RSA、EC、DSA、OPENSSH、ENCRYPTED 私钥块 | BEGIN / END 类型一致、正文通过密钥形状检查；整块替换 | `-----BEGIN PRIVATE KEY-----` 开头的测试块 |
 | `env_secret` | shell / env 中以 _PASSWORD / _SECRET / _TOKEN / _KEY 结尾的变量赋值 | 只替换值；支持 export 和引号 | `DB_PASSWORD=Q7mR2vZ9pL4nX8cK1dF6` |
 | `cookie_session` | sessionid / JSESSIONID / session / access_token / token / auth / sid | 只报告 Cookie 值 | `sid=Q7mR2vZ9pL4nX8cK1dF6` |
-| `url_password` | http(s)、postgres(ql)、mysql、redis、amqp、mongodb、ftp、ssh URL 的密码 | 用户名可空；百分号解码后判断；仅替换 password | `redis://:Q7mR2vZ9pL4nX8cK1dF6@db.example.com` |
+| `url_password` | 任意 `scheme://user:pass@host` 或 `scheme://:pass@host` 的密码 | 不设长度、数字或熵门槛，不按示例词排除；用户名可空；仅报告 password | `redis://:Pa55w0rd@db.example.com` |
 
 通用赋值凭据要求含数字、Shannon 熵至少 3 bits/byte、不含示例词、不是标识符引用。前缀凭据、JWT 和 PEM 不强制含数字，仍检查熵和示例词。公钥与证书不命中。
+
+URL 密码仅排除完整单层 `${...}`、`{{...}}`、`<...>`、`%...%`、全 `*` 或全 `x`（不区分大小写）。有效百分号转义先解码后判断；无效转义仍按密码处理。`password`、`test`、单字符、`your_api_key_here` 都是有效候选。组合模板如 `${A}suffix` 不豁免。密码捕获到 authority 中最后一个 `@`，不越过路径、查询和片段分隔符；这些字符在密码内应使用百分号编码。重叠 email 候选标记 `overlapped_by:common_secret`，不会吞入邮箱脱敏区间。HTTP URL 本身若也命中，其并集含密码，因此整个 URL 不还原。
 
 ## 网络
 

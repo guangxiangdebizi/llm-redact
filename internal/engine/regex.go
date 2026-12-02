@@ -71,7 +71,7 @@ func builtins() *regexDetector {
 	add("pem_private_key", "common_secret", `(?s)-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----\r?\n[A-Za-z0-9+/=\r\n]+-----END (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----`, false, validPEM, nil)
 	add("env_secret", "common_secret", `(?im)(?:^|[; \t])(?:export[ \t]+)?["']?[A-Z_][A-Z0-9_]*_(?:PASSWORD|SECRET|TOKEN|KEY)["']?[ \t]*=[ \t]*["']?(?P<value>[A-Za-z0-9_./+=!@#$%^&*?-]{12,})`, false, plausibleGenericSecret, genericSecretBoundary)
 	add("cookie_session", "common_secret", `(?i)\b(?:sessionid|jsessionid|session|access_token|token|auth|sid)\s*=\s*["']?(?P<value>[A-Za-z0-9_./+=-]{12,})`, false, plausibleGenericSecret, genericSecretBoundary)
-	add("url_password", "common_secret", `(?i)(?:https?|postgres(?:ql)?|mysql|redis|amqp|mongodb|ftp|ssh)://[^\s/:@]*:(?P<value>[^\s/@]+)@[^\s/]+`, false, func(v string) bool { u, e := url.PathUnescape(v); return e == nil && plausibleGenericSecret(u) }, nil)
+	add("url_password", "common_secret", `(?i)\b[a-z][a-z0-9+.-]*://[^\s/:@?#]*:(?P<value>[^\s/?#]+)@[^\s/@?#]+`, false, urlPassword, nil)
 	add("email", "email", `(?i)\b[A-Z0-9.!#$%&'*+/=?^_`+"`"+`{|}~-]+@(?:[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?\.)+(?:XN--[A-Z0-9-]+|[A-Z]{2,63})\b`, false, nil, validEmailBoundary)
 	add("iban", "account", `\b[A-Z]{2}[0-9]{2}[A-Z0-9]{11,30}\b`, false, validIBAN, nil)
 	add("context_account", "account", `(?i)\b(?:account|acct)\s*(?:number|no\.?|#)?\s*[:=-]\s*(?P<value>[0-9][0-9 -]{6,22}[0-9])\b`, false, validContextAccount, nil)
@@ -90,6 +90,16 @@ func builtins() *regexDetector {
 	add("luhn", "payment_card", digit+`(?:[ -]?`+digit+`){12,18}`, true, validPaymentCard, numericBoundary)
 	add("unionpay_fallback", "payment_card", `6\x00{0,2}2\x00{0,2}`+digit+`{14,17}`, true, func(v string) bool { return !validPaymentCard(v) }, numericBoundary)
 	return d
+}
+
+var urlPasswordTemplate = regexp.MustCompile(`^(?:\$\{[^{}]+\}|\{\{[^{}]+\}\}|<[^<>]+>|%[^%]+%|\*+|[xX]+)$`)
+
+func urlPassword(value string) bool {
+	// Decode valid percent escapes, but malformed escapes are not an exemption.
+	if decoded, err := url.PathUnescape(value); err == nil {
+		value = decoded
+	}
+	return !urlPasswordTemplate.MatchString(value)
 }
 func FoldDigits(s string) string {
 	b := []byte(s)

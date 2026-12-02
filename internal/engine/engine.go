@@ -131,7 +131,7 @@ func (e *Engine) kindPolicy(k Kind) (bool, Action, bool, float64) {
 			action = info.Action
 		}
 	}
-	restore := k != "common_secret" && info.Group != "credential"
+	restore := k != "common_secret" && k != "ip_address" && info.Group != "credential"
 	if e.policy.Restore != nil {
 		restore = *e.policy.Restore
 	}
@@ -194,9 +194,9 @@ func numericSuppressed(seg Segment, a, b int) bool {
 }
 func (e *Engine) detect(ctx context.Context, segs []Segment) ([]Finding, Action, error) {
 	if e.policy.Enabled != nil && !*e.policy.Enabled {
-		return nil, Allow, nil
+		return []Finding{}, Allow, nil
 	}
-	var out []Finding
+	out := []Finding{}
 	for _, r := range e.detectors {
 		if err := ctx.Err(); err != nil {
 			return nil, "", err
@@ -227,7 +227,8 @@ func (e *Engine) detect(ctx context.Context, segs []Segment) ([]Finding, Action,
 			f.Path = segs[f.Segment].Path
 			f.Suppression = ""
 			f.WouldAction = ""
-			enabled, action, _, threshold := e.kindPolicy(f.Kind)
+			enabled, action, restore, threshold := e.kindPolicy(f.Kind)
+			f.noRestore, f.secret = !restore, e.credentialKind(f.Kind)
 			if f.Action != "" {
 				action = f.Action
 			}
@@ -256,19 +257,7 @@ func (e *Engine) detect(ctx context.Context, segs []Segment) ([]Finding, Action,
 			out = append(out, f)
 		}
 	}
-	// A fallback card must not displace another accepted classification.
-	for i := range out {
-		if out[i].Rule != "unionpay_fallback" || out[i].Suppression != "" {
-			continue
-		}
-		for j, f := range out {
-			if i != j && f.Suppression == "" && f.Segment == out[i].Segment && f.Start < out[i].End && f.End > out[i].Start {
-				out[i].Suppression = "covered"
-				out[i].Action = Allow
-				break
-			}
-		}
-	}
+	suppressOverlaps(out)
 	decision := Allow
 	for _, f := range out {
 		if rank(f.Action) > rank(decision) {
@@ -369,27 +358,41 @@ func (e *Engine) run(ctx context.Context, segs []Segment, body []byte, rewrite f
 	if err != nil {
 		return Result{}, err
 	}
-	for strings.Contains(string(body), "RDX_"+session.namespace+"_") {
-		session, err = newSession()
-		if err != nil {
-			return Result{}, err
-		}
+	// Check both wire bytes and decoded protocol/structured strings.
+	var inputs strings.Builder
+	inputs.Write(body)
+	for _, seg := range segs {
+		inputs.WriteByte('\n')
+		inputs.WriteString(collisionText(seg.Value, 0))
 	}
+	input := inputs.String()
 	// Union of overlapping redactions protects every byte. Any no-restore
 	// classification makes the combined span non-restorable.
 	type span struct {
 		a, b    int
 		restore bool
 		kind    Kind
+		secret  bool
 	}
-	values := map[string]string{}
+	type replacement struct {
+		segment int
+		span
+		value  string
+		number bool
+	}
+	var replacements []replacement
+	type valuePolicy struct {
+		kind            Kind
+		restore, secret bool
+	}
+	policies := map[string]valuePolicy{}
 	for si, seg := range segs {
 		var spans []span
 		for _, f := range fs {
 			if f.Segment == si && f.Action == Redact {
 				_, _, restore, _ := e.kindPolicy(f.Kind)
-				restore = restore && !metadataPath(seg.Path, e.policy.NoRestorePaths)
-				spans = append(spans, span{f.Start, f.End, restore, f.Kind})
+				restore = restore && !f.noRestore && !metadataPath(seg.Path, e.policy.NoRestorePaths)
+				spans = append(spans, span{f.Start, f.End, restore, f.Kind, f.secret})
 			}
 		}
 		sort.SliceStable(spans, func(i, j int) bool { return spans[i].a < spans[j].a })
@@ -399,6 +402,10 @@ func (e *Engine) run(ctx context.Context, segs []Segment, body []byte, rewrite f
 			if n > 0 && s.a < merged[n-1].b {
 				merged[n-1].b = max(merged[n-1].b, s.b)
 				merged[n-1].restore = merged[n-1].restore && s.restore
+				if s.secret {
+					merged[n-1].kind = s.kind
+				}
+				merged[n-1].secret = merged[n-1].secret || s.secret
 			} else {
 				merged = append(merged, s)
 			}
@@ -406,7 +413,6 @@ func (e *Engine) run(ctx context.Context, segs []Segment, body []byte, rewrite f
 		if len(merged) == 0 {
 			continue
 		}
-		var edits []rawEdit
 		for _, s := range merged {
 			value := seg.Value[s.a:s.b]
 			_, number := numberLeafAt(seg, s.a, s.b)
@@ -416,12 +422,36 @@ func (e *Engine) run(ctx context.Context, segs []Segment, body []byte, rewrite f
 					value = decoded
 				}
 			}
-			token := session.add(value, s.kind, s.restore, nil)
+			replacements = append(replacements, replacement{si, s, value, number})
+			p, exists := policies[value]
+			if !exists {
+				p = valuePolicy{s.kind, true, false}
+			}
+			if s.secret {
+				p.kind = s.kind
+			}
+			p.restore = p.restore && s.restore
+			p.secret = p.secret || s.secret
+			policies[value] = p
+		}
+	}
+	values := map[string]string{}
+	for si, seg := range segs {
+		var edits []rawEdit
+		for _, r := range replacements {
+			if r.segment != si {
+				continue
+			}
+			p := policies[r.value]
+			token := session.addStyled(r.value, p.kind, p.restore, input, e.placeholderStyle(p.kind), p.secret)
 			raw := []byte(token)
-			if _, number := numberLeafAt(seg, s.a, s.b); number {
+			if r.number {
 				raw, _ = json.Marshal(token)
 			}
-			edits = append(edits, rawEdit{s.a, s.b, raw})
+			edits = append(edits, rawEdit{r.a, r.b, raw})
+		}
+		if len(edits) == 0 {
+			continue
 		}
 		changed, err := applyEdits([]byte(seg.Value), edits)
 		if err != nil {
@@ -439,5 +469,40 @@ func (e *Engine) run(ctx context.Context, segs []Segment, body []byte, rewrite f
 		return Result{}, err
 	}
 	result.Session = session
+	// Drop generation-only state, including non-restorable source values.
+	session.key = [32]byte{}
+	session.byValue = nil
 	return result, nil
+}
+
+func (e *Engine) credentialKind(k Kind) bool {
+	return k == "common_secret" || e.kinds[k].Group == "credential"
+}
+
+func (e *Engine) placeholderStyle(k Kind) string {
+	style := e.policy.Style
+	if v := e.policy.Kinds[k].Style; v != "" {
+		style = v
+	}
+	if style == "" && (k == "email" || k == "url" || k == "ip_address") {
+		return "natural"
+	}
+	return style
+}
+
+func collisionText(text string, depth int) string {
+	if depth >= 8 || !validStructuredJSON(text) {
+		return text
+	}
+	out := text
+	for _, literal := range scanStructuredJSONLiterals(text).literals {
+		if literal.number {
+			continue
+		}
+		var value string
+		if json.Unmarshal([]byte(text[literal.start-1:literal.end+1]), &value) == nil {
+			out += "\n" + collisionText(value, depth+1)
+		}
+	}
+	return out
 }

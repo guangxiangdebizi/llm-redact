@@ -86,14 +86,36 @@ llm-redact dry-run --protocol openai-responses < request.json
 
 ## 策略和扩展
 
-默认启用 `common_secret`、`cn_mobile`、`landline`、`cn_id_card`、`cn_uscc`。其余内置 kind 默认关闭，但仍能在扫描报告中看到候选。银行卡和内部域名可单独启用：
+全部内置 kind 默认开启，默认动作是 `redact`。凭据类和 `ip_address` 默认不还原，其余默认还原。策略可覆盖这些默认值。
+
+### 默认 kind 表
+
+| kind | 默认开关 | 默认还原 | 示例 |
+|---|---|---|---|
+| `email` | 开 | 是 | `a@b.cn` |
+| `phone` | 开 | 是 | `+1 202 555 0198` |
+| `cn_mobile` | 开 | 是 | `13900000000` |
+| `landline` | 开 | 是 | `(0571)00001234` |
+| `cn_id_card` | 开 | 是 | 虚构前 17 位 `99000020000229001` 加校验位 |
+| `cn_uscc` | 开 | 是 | 虚构前 17 位 `91990000A12345678` 加校验位 |
+| `payment_card` | 开 | 是 | 测试卡号 `4111111111111111` |
+| `account` | 开 | 是 | `account number: 000012345678` |
+| `common_secret` | 开 | 否 | `redis://:Pa55w0rd@db.example.com` 中的密码 |
+| `ip_address` | 开 | 否 | `192.0.2.8`、`2001:db8::8` |
+| `url` | 开 | 是 | `https://service.example.com/path` |
+| `internal_domain` | 开 | 是 | `service.internal` |
+| `private_person` | 开 | 是 | 外部 NER 返回的人名 |
+| `private_address` | 开 | 是 | 外部 NER 返回的地址 |
+| `private_date` | 开 | 是 | 外部 NER 返回的日期 |
+
+后三类没有内置 NER 模型；启用开关只使检测器返回的候选参与策略。自定义 `credential` 分组同样默认不还原。下面示例关闭邮箱、显式开启 IP 还原，并提高身份证阈值：
 
 ```go
 engine, err := redact.New(redact.Options{
     Policy: redact.Policy{
         Kinds: map[redact.Kind]redact.KindPolicy{
-            "payment_card": {Enabled: redact.Bool(true)},
-            "internal_domain": {Enabled: redact.Bool(true)},
+            "email": {Enabled: redact.Bool(false)},
+            "ip_address": {Restore: redact.Bool(true)},
             "cn_id_card": {MinConfidence: redact.Confidence(0.99)},
         },
     },
@@ -114,13 +136,30 @@ _ = err
 
 `Observe: redact.Bool(true)` 只检测，不改写、不拦截、不创建会话。命中的 `WouldAction` 和结果的 `WouldDecision` 报告预期动作。
 
+### 占位符
+
+普通 token 为 `<PRIVATE_<KIND>_<16hex>>`，例如 `<PRIVATE_CN_MOBILE_0123456789abcdef>`。凭据使用 `<SECRET_<16hex>>`。邮箱、URL 和 IP 默认使用 natural 风格：
+
+| kind | natural 形状 |
+|---|---|
+| `email` | `redacted-<12hex>@private.invalid` |
+| `url` | `https://private.invalid/r/<16hex>` |
+| `ip_address`（IPv4） | RFC 5737 文档网段中的地址 |
+| `ip_address`（IPv6） | `2001:db8::/32` 中的地址 |
+
+`Policy.Style` 或单个 `KindPolicy.Style` 可设为 `token` / `natural`；kind 设置优先。其他 kind 的 natural 设置回退到语义 token，凭据始终使用 SECRET。IPv4 空间不足或反复冲突时回退到 `<PRIVATE_IP_ADDRESS_<16hex>>`。
+
+每次请求独立生成随机 HMAC 密钥。同一会话内精确字节相同的替换值共用占位符，不做号码格式或大小写归一化。若任一出现位置禁止还原，所有同值位置均不还原；例如 name 和正文共用同一号码时，该号码不会在回复中恢复。映射版本为 2，仍可读取旧版 1 映射。
+
+同一区间只保留一个主分类：`cn_id_card > cn_uscc > payment_card > cn_mobile > landline > 其他`。其余候选在 scan / dry-run 中标记 `overlapped_by:<kind>`。URL 密码优先于重叠邮箱候选。部分重叠的脱敏区间取并集；只要含凭据，就使用 SECRET 并遵循最严格还原策略。无命中的数组输出为 `[]`。
+
 ## 规则概览
 
 | 类别 | kind | 判断依据 |
 |---|---|---|
 | 联系方式 | `email`、`phone`、`cn_mobile`、`landline` | 形状、位数、边界 |
 | 身份与金融 | `cn_id_card`、`cn_uscc`、`payment_card`、`account` | 日期、MOD 11-2、MOD 31、Luhn、IBAN |
-| 凭据 | `common_secret` | 前缀、赋值语境、熵、示例值过滤 |
+| 凭据 | `common_secret` | 前缀、赋值语境、熵、示例值过滤；URL 密码仅排除完整模板，不设熵门槛 |
 | 网络 | `ip_address`、`url`、`internal_domain` | 解析、域名后缀及边界 |
 | 可接模型 | `private_person`、`private_address`、`private_date` | 外部检测器；没有内置 NER 模型 |
 

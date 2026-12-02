@@ -44,6 +44,8 @@ type Segment struct {
 	structuredDoc *jsonDocument
 }
 type Finding struct {
+	noRestore   bool
+	secret      bool
 	Segment     int     `json:"segment"`
 	Start       int     `json:"start"`
 	End         int     `json:"end"`
@@ -94,25 +96,26 @@ type KindInfo struct {
 
 func Kinds() []KindInfo {
 	return []KindInfo{
-		{"email", "电子邮件", "Email", "contact", true, false, Redact, false},
-		{"phone", "国际电话", "Phone", "contact", true, false, Redact, false},
+		{"email", "电子邮件", "Email", "contact", true, true, Redact, false},
+		{"phone", "国际电话", "Phone", "contact", true, true, Redact, false},
 		{"cn_mobile", "中国手机号", "Chinese mobile", "contact", true, true, Redact, false},
 		{"landline", "中国座机", "Landline", "contact", true, true, Redact, false},
 		{"cn_id_card", "身份证", "Identity card", "identity_finance", true, true, Redact, false},
 		{"cn_uscc", "统一社会信用代码", "USCC", "identity_finance", true, true, Redact, false},
-		{"payment_card", "银行卡", "Payment card", "identity_finance", true, false, Redact, false},
-		{"account", "银行账户", "Bank account", "identity_finance", true, false, Redact, false},
+		{"payment_card", "银行卡", "Payment card", "identity_finance", true, true, Redact, false},
+		{"account", "银行账户", "Bank account", "identity_finance", true, true, Redact, false},
 		{"common_secret", "密钥凭据", "Credential", "credential", true, true, Redact, false},
-		{"ip_address", "IP 地址", "IP address", "network", true, false, Redact, false},
-		{"url", "网址", "URL", "network", true, false, Redact, false},
-		{"internal_domain", "内部域名", "Internal domain", "network", true, false, Redact, false},
-		{"private_person", "人名", "Person", "personal", false, false, Redact, false},
-		{"private_address", "地址", "Address", "personal", false, false, Redact, false},
-		{"private_date", "日期", "Date", "personal", false, false, Redact, false},
+		{"ip_address", "IP 地址", "IP address", "network", true, true, Redact, false},
+		{"url", "网址", "URL", "network", true, true, Redact, false},
+		{"internal_domain", "内部域名", "Internal domain", "network", true, true, Redact, false},
+		{"private_person", "人名", "Person", "personal", false, true, Redact, false},
+		{"private_address", "地址", "Address", "personal", false, true, Redact, false},
+		{"private_date", "日期", "Date", "personal", false, true, Redact, false},
 	}
 }
 
 type KindPolicy struct {
+	Style         string   `json:"style,omitempty"`
 	Enabled       *bool    `json:"enabled,omitempty"`
 	Action        Action   `json:"action,omitempty"`
 	Restore       *bool    `json:"restore,omitempty"`
@@ -121,6 +124,7 @@ type KindPolicy struct {
 
 // Nil pointers inherit; explicit false and zero remain distinguishable.
 type Policy struct {
+	Style          string              `json:"style,omitempty"`
 	Enabled        *bool               `json:"enabled,omitempty"`
 	Observe        *bool               `json:"observe,omitempty"`
 	Action         Action              `json:"action,omitempty"`

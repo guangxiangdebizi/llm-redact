@@ -57,3 +57,31 @@ func TestCLIInvalidCommandsAndArguments(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIFix1ExamplesAndEmptyArrays(t *testing.T) {
+	for _, tt := range []struct{ command, input, want string }{
+		{"scan", "a@b.cn", `"action":"redact"`},
+		{"scan", "redis://:Pa55w0rd@cache.lan:6379", `"suppression":"overlapped_by:common_secret"`},
+		{"scan", "11010119900307451X", `"suppression":"overlapped_by:cn_id_card"`},
+		{"scan", "ordinary text", "[]\n"},
+		{"dry-run", "ordinary text", `"findings":[]`},
+		{"dry-run", "a@b.cn", "@private.invalid"},
+	} {
+		var out bytes.Buffer
+		if err := run([]string{tt.command}, strings.NewReader(tt.input), &out); err != nil || !strings.Contains(out.String(), tt.want) {
+			t.Fatal(tt, out.String(), err)
+		}
+		if tt.input == "ordinary text" && strings.Contains(out.String(), "null") {
+			t.Fatal(out.String())
+		}
+	}
+	var out bytes.Buffer
+	mapping := filepath.Join(t.TempDir(), "empty.json")
+	if err := run([]string{"redact", "--protocol", "openai-chat", "--map", mapping}, strings.NewReader(`{"messages":[]}`), &out); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(mapping)
+	if err != nil || !bytes.Contains(raw, []byte(`"entries": []`)) || !bytes.Contains(raw, []byte(`"version": 2`)) {
+		t.Fatal(string(raw), err)
+	}
+}

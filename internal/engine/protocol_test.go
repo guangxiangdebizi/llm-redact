@@ -49,7 +49,8 @@ func TestJSONPreservesUntouchedBytesAndRejectsUnsafe(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Replace(string(r.Body), r.Session.Entries[0].Token, "13900000000", 1) != body {
+	tokenJSON, _ := json.Marshal(r.Session.Entries[0].Token)
+	if strings.Replace(string(r.Body), string(tokenJSON), `"13900000000"`, 1) != body {
 		t.Fatal("unrelated bytes changed", string(r.Body))
 	}
 	for _, body := range []string{`{"messages":[],"messages":[]}`, `{"messages":[],"m\u0065ssages":[]}`, `[]`, `null`, `{"messages":[}`, "{\"bad\":\"\xff\"}"} {

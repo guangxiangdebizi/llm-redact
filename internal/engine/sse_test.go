@@ -162,8 +162,12 @@ func TestSSEErrorsAndIncompletePrefix(t *testing.T) {
 	s, token := testSession(t)
 	input := eventJSON(chatDelta(0, token[:12]))
 	var out bytes.Buffer
-	if err := s.RestoreSSE(t.Context(), ProtocolOpenAIChat, strings.NewReader(input), &out); err != nil || !strings.Contains(out.String(), token[:12]) {
+	if err := s.RestoreSSE(t.Context(), ProtocolOpenAIChat, strings.NewReader(input), &out); err != nil {
 		t.Fatal(out.String(), err)
+	}
+	events := decodedEvents(t, out.String())
+	if events[0]["choices"].([]any)[0].(map[string]any)["delta"].(map[string]any)["content"] != token[:12] {
+		t.Fatal(out.String())
 	}
 	for _, input := range []string{"data: {bad}\n\n", "data: " + strings.Repeat("x", (1<<20)+1) + "\n\n"} {
 		if err := s.RestoreSSE(t.Context(), ProtocolOpenAIChat, strings.NewReader(input), io.Discard); err == nil {
