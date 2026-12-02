@@ -1,0 +1,9 @@
+llm-redact
+Copyright 2026 Xingyu Chen
+
+Portions are derived from AstrLink (Calcium-Ion/AstrLink), Apache-2.0.
+Source: https://github.com/Calcium-Ion/AstrLink
+Revision: e0c8b2bd680ac69747a2ec38e7ca27c91a920332
+Changes include standalone APIs, detector extensions, policy handling and
+independently implemented request rewriting and stream restoration.
+Original copied files contained no individual copyright headers.

@@ -1,0 +1,5 @@
+/llm-redact
+/llm-redact.exe
+*.mapping.json
+*.test
+*.prof
